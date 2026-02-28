@@ -1,0 +1,46 @@
+package com.gapforever.client.login;
+
+import com.gapforever.client.i18n.I18n;
+import com.gapforever.client.test.UITest;
+import com.gapforever.client.util.TimeService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+
+import java.time.OffsetDateTime;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.testfx.assertions.api.Assertions.assertThat;
+
+class OfflineServiceControllerTest extends UITest {
+
+  @InjectMocks
+  private OfflineServiceController instance;
+
+  @Mock
+  private I18n i18n;
+  @Mock
+  private TimeService timeService;
+
+  @BeforeEach
+  void setUp() throws Exception {
+    loadFxml("theme/login/offline_service.fxml", param -> instance);
+  }
+
+  @Test
+  void testGetRoot() {
+    assertThat(instance.getRoot()).isNotNull();
+  }
+
+  @Test
+  void setInfo() {
+    when(timeService.shortDuration(any())).thenReturn("1 min");
+    when(i18n.get("login.offlineService.text", "JUnit", "1 min", "Reason")).thenReturn("Offline Message");
+
+    assertThat(instance.offlineServiceRoot).doesNotHaveText("Offline Message");
+    instance.setInfo("JUnit", "Reason", OffsetDateTime.now());
+    assertThat(instance.offlineServiceRoot).hasText("Offline Message");
+  }
+}

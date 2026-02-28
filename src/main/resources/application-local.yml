@@ -1,0 +1,41 @@
+gaf-client:
+  server:
+    host: localhost
+    port: 8001
+
+  irc:
+    host: localhost
+    port: 6697
+
+  vault:
+    base-url: https://content.gapforever.com
+    replay-download-url-format: https://replay.gapforever.com/%s
+
+  news:
+    feed-url: https://direct.gapforever.com/news/feed
+
+  replay:
+    remote-host: localhost
+    remote-port: 15000
+
+  website:
+    base-url: http://localhost:8020
+
+  api:
+    base-url: http://localhost:8010
+    client-id: test
+    client-secret: test
+
+  forged-alliance:
+    exe-url: https://content.gapforever.com/faf/updaterNew/updates_faf_files/ForgedAlliance.exe
+
+  oauth:
+    base-url: http://localhost:4444
+    scopes: openid offline public_profile upload_map upload_mod lobby
+    client-id: faf-java-client
+    timeout-milliseconds: 1500000
+
+logging:
+  level:
+    com.gapforever.client.chat.KittehChatService: off
+    com.gapforever.client.fa.relay.ice: debug

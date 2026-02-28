@@ -1,0 +1,63 @@
+package com.gapforever.client.fx.contextmenu;
+
+import com.gapforever.client.builders.GameBeanBuilder;
+import com.gapforever.client.builders.PlayerBeanBuilder;
+import com.gapforever.client.domain.PlayerBean;
+import com.gapforever.client.game.JoinGameHelper;
+import com.gapforever.client.i18n.I18n;
+import com.gapforever.client.test.UITest;
+import com.faforever.commons.lobby.GameStatus;
+import org.junit.jupiter.api.Test;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
+
+public class JoinGameMenuItemTest extends UITest {
+
+  @Mock
+  private I18n i18n;
+  @Mock
+  private JoinGameHelper joinGameHelper;
+  @InjectMocks
+  private JoinGameMenuItem instance;
+
+  @Test
+  public void testJoinGame() {
+    PlayerBean player = PlayerBeanBuilder.create().defaultValues().username("junit")
+        .game(GameBeanBuilder.create().host("junit").status(GameStatus.OPEN).get()).get();
+
+    instance.setObject(player);
+    instance.onClicked();
+
+    verify(joinGameHelper).join(player.getGame());
+  }
+
+  @Test
+  public void testVisibleItemWhenPlayerIsHosting() {
+    instance.setObject(PlayerBeanBuilder.create().defaultValues().username("junit")
+        .game(GameBeanBuilder.create().host("junit").status(GameStatus.OPEN).get()).get());
+    assertTrue(instance.isVisible());
+  }
+
+  @Test
+  public void testVisibleItemWhenPlayerIsInLobby() {
+    instance.setObject(PlayerBeanBuilder.create().defaultValues().username("junit")
+        .game(GameBeanBuilder.create().host("anotherJunit").status(GameStatus.OPEN).get()).get());
+    assertTrue(instance.isVisible());
+  }
+
+  @Test
+  public void testInvisibleItemWhenPlayerIsIdle() {
+    instance.setObject(PlayerBeanBuilder.create().defaultValues().get());
+    assertFalse(instance.isVisible());
+  }
+
+  @Test
+  public void testInvisibleItemIfNoPlayer() {
+    instance.setObject(null);
+    assertFalse(instance.isVisible());
+  }
+}

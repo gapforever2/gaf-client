@@ -1,0 +1,104 @@
+package com.gapforever.client.patch;
+
+import com.gapforever.client.builders.PreferencesBuilder;
+import com.gapforever.client.config.ClientProperties;
+import com.gapforever.client.fx.PlatformService;
+import com.gapforever.client.i18n.I18n;
+import com.gapforever.client.preferences.Preferences;
+import com.gapforever.client.preferences.PreferencesService;
+import com.gapforever.client.test.ServiceTest;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.Mockito;
+import org.mockito.Spy;
+
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Collectors;
+
+import static org.hamcrest.CoreMatchers.is;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
+
+public class GameBinariesUpdateTaskTest extends ServiceTest {
+  @TempDir
+  public Path tempDirectory;
+  private Path fafBinDirectory;
+  private Path faDirectory;
+  @Mock
+  private PreferencesService preferencesService;
+  @Mock
+  private PlatformService platformService;
+  @Mock
+  private I18n i18n;
+  @Spy
+  private ClientProperties clientProperties = new ClientProperties();
+
+  @InjectMocks
+  private GameBinariesUpdateTaskImpl instance;
+
+  @BeforeEach
+  public void setUp() throws Exception {
+    Path faPath = tempDirectory.resolve("fa");
+
+    Preferences preferences = PreferencesBuilder.create()
+        .dataPrefs()
+        .dataDirectory(tempDirectory)
+        .then()
+        .forgedAlliancePrefs()
+        .installationPath(faPath)
+        .then()
+        .get();
+
+    faDirectory = Files.createDirectories(faPath.resolve("bin"));
+    fafBinDirectory = Files.createDirectories(preferences.getData().getBinDirectory());
+    when(preferencesService.getPreferences()).thenReturn(preferences);
+  }
+
+  @Test
+  public void testNoVersionThrowsException() throws Exception {
+    assertThrows(IllegalStateException.class, () -> instance.call());
+  }
+
+  @Test
+  public void testCopyGameFilesToFafBinDirectory() throws Exception {
+    Path faBinPath = Files.createDirectories(faDirectory);
+
+    for (String fileName : GameBinariesUpdateTaskImpl.BINARIES_TO_COPY) {
+      createFileWithSize(faBinPath.resolve(fileName), 1024);
+    }
+    createFileWithSize(faBinPath.resolve("splash.png"), 1024);
+
+    instance.copyGameFilesToFafBinDirectory();
+
+    List<Path> resultFiles = Files.list(fafBinDirectory).filter(file -> !file.toFile().isDirectory()).collect(Collectors.toList());
+
+    // Expected all files except splash.png to be copied
+    assertThat(resultFiles.size(), is(GameBinariesUpdateTaskImpl.BINARIES_TO_COPY.size()));
+    for (String fileName : GameBinariesUpdateTaskImpl.BINARIES_TO_COPY) {
+      assertTrue(Files.exists(fafBinDirectory.resolve(fileName)));
+    }
+  }
+
+  @Test
+  public void testUnixExecutableBitIsSet() throws Exception {
+    Path faExePath = Files.createFile(fafBinDirectory.resolve("ForgedAlliance.exe"));
+    instance.downloadFafExeIfNecessary(faExePath);
+    Mockito.verify(platformService).setUnixExecutableAndWritableBits(faExePath);
+  }
+
+  private void createFileWithSize(Path file, int size) throws IOException {
+    Files.createFile(file);
+    try (RandomAccessFile randomAccessFile = new RandomAccessFile(file.toFile(), "rw")) {
+      randomAccessFile.setLength(size);
+    }
+  }
+}

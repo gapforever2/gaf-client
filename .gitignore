@@ -1,0 +1,9 @@
+.idea/*
+!.idea/vcs.xml
+!.idea/codeStyles
+!.idea/runConfigurations
+src/main/generated/
+hs_err_pid*
+.gradle/
+build/
+out/

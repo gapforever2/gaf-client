@@ -1,0 +1,151 @@
+package com.gapforever.client.mapstruct;
+
+import com.gapforever.client.domain.FeaturedModBean;
+import com.gapforever.client.domain.GamePlayerStatsBean;
+import com.gapforever.client.domain.LeaderboardRatingJournalBean;
+import com.gapforever.client.domain.MapVersionBean;
+import com.gapforever.client.domain.PlayerBean;
+import com.gapforever.client.domain.ReplayBean;
+import com.gapforever.client.util.TimeUtil;
+import com.faforever.commons.api.dto.Faction;
+import com.faforever.commons.api.dto.Game;
+import com.faforever.commons.api.dto.GamePlayerStats;
+import com.faforever.commons.replay.ReplayDataParser;
+import com.faforever.commons.replay.ReplayMetadata;
+import org.mapstruct.Context;
+import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
+import org.mapstruct.Qualifier;
+
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+import java.nio.file.Path;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
+
+import static com.gapforever.client.util.TimeUtil.fromPythonTime;
+
+@Mapper(imports = {TimeUtil.class}, uses = {ModMapper.class, PlayerMapper.class, MapMapper.class, LeaderboardMapper.class, ReviewMapper.class}, config = MapperConfiguration.class)
+public interface ReplayMapper {
+  @Mapping(target = "title", source = "name")
+  @Mapping(target = "teamPlayerStats", source = "dto", qualifiedBy = MapTeamStats.class)
+  @Mapping(target = "teams", source = "dto", qualifiedBy = MapTeams.class)
+  ReplayBean map(Game dto, @Context CycleAvoidingMappingContext context);
+
+  @MapTeams
+  default Map<String, List<String>> mapToTeams(Game dto, @Context CycleAvoidingMappingContext context) {
+    List<GamePlayerStats> playerStats = dto.getPlayerStats();
+
+    if (playerStats == null) {
+      return Map.of();
+    }
+
+    return playerStats.stream().filter(gamePlayerStats -> Objects.nonNull(gamePlayerStats.getPlayer()))
+        .collect(Collectors.groupingBy(gamePlayerStats -> String.valueOf(gamePlayerStats.getTeam()),
+            Collectors.mapping(gamePlayerStats -> gamePlayerStats.getPlayer().getLogin(), Collectors.toList())));
+  }
+
+  @MapTeamStats
+  default Map<String, List<GamePlayerStatsBean>> mapToTeamPlayerStats(Game dto, @Context CycleAvoidingMappingContext context) {
+    List<GamePlayerStats> playerStats = dto.getPlayerStats();
+
+    if (playerStats == null) {
+      return Map.of();
+    }
+
+    return playerStats.stream().filter(gamePlayerStats -> Objects.nonNull(gamePlayerStats.getPlayer()))
+        .collect(Collectors.groupingBy(gamePlayerStats -> String.valueOf(gamePlayerStats.getTeam()),
+            Collectors.mapping(gamePlayerStats -> map(gamePlayerStats, context), Collectors.toList())));
+  }
+
+  @Mapping(target = "id", source = "parser.metadata.uid")
+  @Mapping(target = "title", source = "parser.metadata.title")
+  @Mapping(target = "replayAvailable", constant = "true")
+  @Mapping(target = "featuredMod", source = "featuredModBean")
+  @Mapping(target = "mapVersion", source = "mapVersionBean")
+  @Mapping(target = "replayFile", source = "replayFile")
+  @Mapping(target = "startTime", source = "parser", qualifiedBy = MapStartTime.class)
+  @Mapping(target = "endTime", source = "parser", qualifiedBy = MapEndTime.class)
+  @Mapping(target = "teamPlayerStats", source = "parser", qualifiedBy = MapTeamStats.class)
+  @Mapping(target = "teams", source = "parser", qualifiedBy = MapTeams.class)
+  @Mapping(target = "host", ignore = true)
+  @Mapping(target = "reviews", ignore = true)
+  ReplayBean map(ReplayDataParser parser, Path replayFile, FeaturedModBean featuredModBean, MapVersionBean mapVersionBean);
+
+  @MapStartTime
+  default OffsetDateTime mapStartFromParser(ReplayDataParser parser) {
+    ReplayMetadata metadata = parser.getMetadata();
+    return fromPythonTime(metadata.getGameTime() > 0 ? metadata.getGameTime() : metadata.getLaunchedAt());
+  }
+
+  @MapEndTime
+  default OffsetDateTime mapEndFromParser(ReplayDataParser parser) {
+    return fromPythonTime(parser.getMetadata().getGameEnd());
+  }
+
+  @MapTeams
+  default Map<String, List<String>> mapTeamsFromParser(ReplayDataParser parser) {
+    return parser.getArmies().values().stream().filter(armyInfo -> !((boolean) armyInfo.get("Human")))
+        .collect(Collectors.groupingBy(armyInfo -> String.valueOf(((Float) armyInfo.get("Team")).intValue()),
+            Collectors.mapping(armyInfo -> (String) armyInfo.get("PlayerName"), Collectors.toList())));
+  }
+
+  @MapTeamStats
+  default HashMap<String, List<GamePlayerStatsBean>> mapTeamStatsFromParser(ReplayDataParser parser) {
+    HashMap<String, List<GamePlayerStatsBean>> teams = new HashMap<>();
+    parser.getArmies().values().forEach(armyInfo -> {
+      if (!(boolean) armyInfo.get("Human")) {
+        int team = ((Float) armyInfo.get("Team")).intValue();
+        String teamString = String.valueOf(team);
+        PlayerBean player = new PlayerBean();
+        player.setId(Integer.parseInt((String) armyInfo.get("OwnerID")));
+        player.setUsername((String) armyInfo.get("PlayerName"));
+        player.setCountry((String) armyInfo.get("Country"));
+        LeaderboardRatingJournalBean ratingJournal = new LeaderboardRatingJournalBean();
+        ratingJournal.setMeanBefore(((Float) armyInfo.get("MEAN")).doubleValue());
+        ratingJournal.setDeviationBefore(((Float) armyInfo.get("DEV")).doubleValue());
+        GamePlayerStatsBean stats = new GamePlayerStatsBean();
+        stats.setFaction(Faction.fromFaValue(((Float) armyInfo.get("Faction")).intValue()));
+        stats.setTeam(team);
+        stats.setLeaderboardRatingJournals(List.of(ratingJournal));
+        stats.setPlayer(player);
+        teams.computeIfAbsent(teamString, key -> new ArrayList<>()).add(stats);
+      }
+    });
+    return teams;
+  }
+
+  @Mapping(target = "name", source = "title")
+  Game map(ReplayBean bean, @Context CycleAvoidingMappingContext context);
+
+  GamePlayerStatsBean map(GamePlayerStats dto, @Context CycleAvoidingMappingContext context);
+
+  GamePlayerStats map(GamePlayerStatsBean bean, @Context CycleAvoidingMappingContext context);
+
+  @Qualifier
+  @Target(ElementType.METHOD)
+  @Retention(RetentionPolicy.CLASS)
+  @interface MapTeams { }
+
+  @Qualifier
+  @Target(ElementType.METHOD)
+  @Retention(RetentionPolicy.CLASS)
+  @interface MapTeamStats { }
+
+  @Qualifier
+  @Target(ElementType.METHOD)
+  @Retention(RetentionPolicy.CLASS)
+  @interface MapStartTime { }
+
+  @Qualifier
+  @Target(ElementType.METHOD)
+  @Retention(RetentionPolicy.CLASS)
+  @interface MapEndTime { }
+}

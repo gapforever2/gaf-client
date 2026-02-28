@@ -1,0 +1,97 @@
+package com.gapforever.client.map;
+
+import com.gapforever.client.api.GafApiAccessor;
+import com.gapforever.client.i18n.I18n;
+import com.gapforever.client.preferences.PreferencesService;
+import com.gapforever.client.task.CompletableTask;
+import com.gapforever.client.task.ResourceLocks;
+import com.gapforever.client.util.Validator;
+import com.faforever.commons.io.ByteCountListener;
+import com.faforever.commons.io.Zipper;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.InitializingBean;
+import org.springframework.beans.factory.config.ConfigurableBeanFactory;
+import org.springframework.context.annotation.Scope;
+import org.springframework.stereotype.Component;
+
+import javax.inject.Inject;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
+import java.util.Map;
+
+import static com.faforever.commons.io.Bytes.formatSize;
+import static java.nio.file.Files.createTempFile;
+import static java.nio.file.Files.newOutputStream;
+
+@Component
+@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
+@Slf4j
+public class MapUploadTask extends CompletableTask<Void> implements InitializingBean {
+
+  private final PreferencesService preferencesService;
+  private final GafApiAccessor gafApiAccessor;
+  private final I18n i18n;
+
+  private Path mapPath;
+  private Boolean isRanked;
+
+  @Inject
+  public MapUploadTask(PreferencesService preferencesService, GafApiAccessor gafApiAccessor, I18n i18n) {
+    super(Priority.HIGH);
+    this.preferencesService = preferencesService;
+    this.gafApiAccessor = gafApiAccessor;
+    this.i18n = i18n;
+  }
+
+  @Override
+  public void afterPropertiesSet() {
+    updateTitle(i18n.get("mapVault.upload.uploading"));
+  }
+
+  @Override
+  protected Void call() throws Exception {
+    Validator.notNull(mapPath, "mapPath must not be null");
+    Validator.notNull(isRanked, "isRanked must not be null");
+
+    ResourceLocks.acquireUploadLock();
+    Path cacheDirectory = preferencesService.getPreferences().getData().getCacheDirectory();
+    Files.createDirectories(cacheDirectory);
+    Path tmpFile = createTempFile(cacheDirectory, "map", ".zip");
+
+    try {
+      log.info("Zipping map `{}` to `{}`", mapPath, tmpFile);
+      updateTitle(i18n.get("mapVault.upload.compressing"));
+
+      Locale locale = i18n.getUserSpecificLocale();
+      ByteCountListener byteListener = (written, total) -> {
+        updateMessage(i18n.get("bytesProgress", formatSize(written, locale), formatSize(total, locale)));
+        updateProgress(written, total);
+      };
+
+      try (OutputStream outputStream = newOutputStream(tmpFile)) {
+        Zipper.of(mapPath)
+            .to(outputStream)
+            .listener(byteListener)
+            .zip();
+      }
+
+      log.info("Uploading map `{}` as `{}`", mapPath, tmpFile);
+      updateTitle(i18n.get("mapVault.upload.uploading"));
+
+      return gafApiAccessor.uploadFile("/maps/upload", tmpFile, byteListener, Map.of("metadata", Map.of("isRanked", isRanked))).block();
+    } finally {
+      Files.delete(tmpFile);
+      ResourceLocks.freeUploadLock();
+    }
+  }
+
+  public void setMapPath(Path mapPath) {
+    this.mapPath = mapPath;
+  }
+
+  public void setRanked(boolean ranked) {
+    isRanked = ranked;
+  }
+}

@@ -1,0 +1,55 @@
+package com.gapforever.client.fx.contextmenu;
+
+import com.gapforever.client.builders.GameBeanBuilder;
+import com.gapforever.client.builders.PlayerBeanBuilder;
+import com.gapforever.client.domain.PlayerBean;
+import com.gapforever.client.i18n.I18n;
+import com.gapforever.client.teammatchmaking.TeamMatchmakingService;
+import com.gapforever.client.test.UITest;
+import com.faforever.commons.lobby.GameStatus;
+import org.junit.jupiter.api.Test;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.Mockito;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+public class InvitePlayerMenuItemTest extends UITest {
+
+  @Mock
+  private TeamMatchmakingService teamMatchmakingService;
+  @Mock
+  private I18n i18n;
+  @InjectMocks
+  private InvitePlayerMenuItem instance;
+
+  @Test
+  public void testInvitePlayer() {
+    PlayerBean player = PlayerBeanBuilder.create().defaultValues().get();
+
+    instance.setObject(player);
+    instance.onClicked();
+
+    Mockito.verify(teamMatchmakingService).invitePlayer(player.getUsername());
+  }
+
+  @Test
+  public void testInvisibleItemWhenPlayerIsIdle() {
+    instance.setObject(PlayerBeanBuilder.create().defaultValues()
+        .game(GameBeanBuilder.create().status(GameStatus.PLAYING).get()).get());
+    assertFalse(instance.isVisible());
+  }
+
+  @Test
+  public void testVisibleItemWhenPlayerIsIdle() {
+    instance.setObject(PlayerBeanBuilder.create().defaultValues().get());
+    assertTrue(instance.isVisible());
+  }
+
+  @Test
+  public void testInvisibleItemIfNoPlayer() {
+    instance.setObject(null);
+    assertFalse(instance.isVisible());
+  }
+}

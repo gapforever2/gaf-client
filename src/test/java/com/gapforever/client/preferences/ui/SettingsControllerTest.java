@@ -1,0 +1,313 @@
+package com.gapforever.client.preferences.ui;
+
+import com.gapforever.client.builders.PreferencesBuilder;
+import com.gapforever.client.config.ClientProperties;
+import com.gapforever.client.fa.debugger.DownloadGAFDebuggerTask;
+import com.gapforever.client.fa.relay.ice.CoturnService;
+import com.gapforever.client.fx.PlatformService;
+import com.gapforever.client.game.GameService;
+import com.gapforever.client.game.VaultPathHandler;
+import com.gapforever.client.i18n.I18n;
+import com.gapforever.client.mapstruct.IceServerMapper;
+import com.gapforever.client.mapstruct.MapperSetup;
+import com.gapforever.client.notification.NotificationService;
+import com.gapforever.client.notification.PersistentNotification;
+import com.gapforever.client.preferences.ChatPrefs;
+import com.gapforever.client.preferences.CoturnHostPort;
+import com.gapforever.client.preferences.LanguageChannel;
+import com.gapforever.client.preferences.Preferences;
+import com.gapforever.client.preferences.PreferencesService;
+import com.gapforever.client.preferences.TimeInfo;
+import com.gapforever.client.preferences.tasks.DeleteDirectoryTask;
+import com.gapforever.client.preferences.tasks.MoveDirectoryTask;
+import com.gapforever.client.settings.LanguageItemController;
+import com.gapforever.client.task.TaskService;
+import com.gapforever.client.test.FakeTestException;
+import com.gapforever.client.test.UITest;
+import com.gapforever.client.theme.Theme;
+import com.gapforever.client.theme.UiService;
+import com.gapforever.client.ui.preferences.event.GameDirectoryChooseEvent;
+import com.gapforever.client.update.ClientUpdateService;
+import com.gapforever.client.user.UserService;
+import com.faforever.commons.api.dto.CoturnServer;
+import com.google.common.eventbus.EventBus;
+import javafx.beans.property.ReadOnlySetWrapper;
+import javafx.beans.property.SimpleObjectProperty;
+import javafx.beans.property.SimpleSetProperty;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableSet;
+import javafx.scene.layout.Pane;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mapstruct.factory.Mappers;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.Spy;
+import org.springframework.context.ApplicationContext;
+import org.testfx.util.WaitForAsyncUtils;
+
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Map.Entry;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+
+import static org.hamcrest.CoreMatchers.hasItem;
+import static org.hamcrest.CoreMatchers.is;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+
+public class SettingsControllerTest extends UITest {
+  private static final Theme FIRST_THEME = new Theme("First", "none", 1, "1");
+  private static final Theme SECOND_THEME = new Theme("Second", "none", 1, "1");
+
+  @InjectMocks
+  private SettingsController instance;
+  @Mock
+  private ApplicationContext applicationContext;
+  @Mock
+  private UserService userService;
+  @Mock
+  private PreferencesService preferenceService;
+  @Mock
+  private UiService uiService;
+  @Mock
+  private EventBus eventBus;
+  @Mock
+  private I18n i18n;
+  @Mock
+  private NotificationService notificationService;
+  @Mock
+  private GameService gameService;
+  @Mock
+  private PlatformService platformService;
+  @Mock
+  private ClientProperties clientProperties;
+  @Mock
+  private ClientUpdateService clientUpdateService;
+  @Mock
+  private TaskService taskService;
+  @Mock
+  private CoturnService coturnService;
+  @Mock
+  private VaultPathHandler vaultPathHandler;
+  @Spy
+  private IceServerMapper iceServerMapper = Mappers.getMapper(IceServerMapper.class);
+
+  private Preferences preferences;
+  private SimpleSetProperty<Locale> availableLanguages;
+
+  @BeforeEach
+  public void setUp() throws Exception {
+    MapperSetup.injectMappers(iceServerMapper);
+    preferences = PreferencesBuilder.create().defaultValues().get();
+    when(preferenceService.getPreferences()).thenReturn(preferences);
+    when(uiService.currentThemeProperty()).thenReturn(new SimpleObjectProperty<>());
+    when(uiService.getCurrentTheme())
+        .thenReturn(FIRST_THEME);
+    when(uiService.getAvailableThemes())
+        .thenReturn(Arrays.asList(
+            FIRST_THEME,
+            SECOND_THEME
+        ));
+    CoturnServer coturnServer = new CoturnServer();
+    coturnServer.setHost("Test");
+    when(coturnService.getActiveCoturns()).thenReturn(CompletableFuture.completedFuture(List.of(coturnServer)));
+    when(gameService.isGamePrefsPatchedToAllowMultiInstances()).thenReturn(CompletableFuture.completedFuture(true));
+
+    availableLanguages = new SimpleSetProperty<>(FXCollections.observableSet());
+    when(i18n.getAvailableLanguages()).thenReturn(new ReadOnlySetWrapper<>(availableLanguages));
+
+    loadFxml("theme/settings/settings.fxml", param -> instance);
+  }
+
+  @Test
+  public void testThemesDisplayed() throws Exception{
+    assertThat(instance.themeComboBox.getSelectionModel().getSelectedItem(), is(FIRST_THEME));
+    assertThat(instance.themeComboBox.getItems(), hasItem(FIRST_THEME));
+    assertThat(instance.themeComboBox.getItems(), hasItem(SECOND_THEME));
+  }
+
+  @Test
+  public void testSelectingSecondThemeCausesReloadAndRestartPrompt() throws Exception {
+    when(uiService.doesThemeNeedRestart(SECOND_THEME)).thenReturn(true);
+    instance.themeComboBox.getSelectionModel().select(SECOND_THEME);
+    WaitForAsyncUtils.waitForFxEvents();
+    verify(uiService).setTheme(SECOND_THEME);
+    verify(notificationService).addNotification(any(PersistentNotification.class));
+  }
+
+  @Test
+  public void testSelectingDefaultThemeDoesNotCausesRestartPrompt() throws Exception {
+    when(uiService.doesThemeNeedRestart(SECOND_THEME)).thenReturn(false);
+    instance.themeComboBox.getSelectionModel().select(SECOND_THEME);
+    WaitForAsyncUtils.waitForFxEvents();
+    verify(notificationService, never()).addNotification(any(PersistentNotification.class));
+    verify(uiService).setTheme(SECOND_THEME);
+  }
+
+  @Test
+  public void testSearchForBetaUpdateIfOptionIsTurnedOn() throws Exception {
+    instance.prereleaseToggle.setSelected(true);
+    verify(clientUpdateService).checkForUpdateInBackground();
+    instance.prereleaseToggle.setSelected(false);
+    verifyNoMoreInteractions(clientUpdateService);
+  }
+
+  @Test
+  public void testOnLanguageSelected() throws Exception {
+    preferences.getLocalization().setLanguage(Locale.US);
+    instance.onLanguageSelected(Locale.GERMAN);
+
+    verify(notificationService).addNotification(any(PersistentNotification.class));
+  }
+
+  @Test
+  public void testOnLanguageSelectedThatIsAlreadySet() throws Exception {
+    preferences.getLocalization().setLanguage(Locale.GERMAN);
+    instance.onLanguageSelected(Locale.GERMAN);
+
+    verify(notificationService, never()).addNotification(any(PersistentNotification.class));
+  }
+
+  @Test
+  public void testOnTimeSelected() throws Exception {
+    instance.timeComboBox.setValue(TimeInfo.AUTO);
+
+    instance.onTimeFormatSelected();
+
+    assertThat(preferences.getChat().getTimeFormat(), is(instance.timeComboBox.getValue()));
+  }
+
+  @Test
+  public void testAvailableLanguagesChange() throws Exception {
+    LanguageItemController languageItemController = mock(LanguageItemController.class);
+    when(languageItemController.getRoot()).thenReturn(new Pane());
+    when(uiService.loadFxml("theme/settings/language_item.fxml")).thenReturn(languageItemController);
+
+    availableLanguages.clear();
+    availableLanguages.addAll(Set.of(Locale.FRENCH));
+
+    verify(languageItemController).setLocale(Locale.FRENCH);
+    verify(languageItemController).setOnSelectedListener(any());
+    verify(uiService).loadFxml("theme/settings/language_item.fxml");
+  }
+
+  @Test
+  public void testOnAddChannelButtonPressed() throws Exception {
+    preferences.getChat().getAutoJoinChannels().clear();
+    instance.channelTextField.setText("#newbie");
+    instance.onAddAutoChannel();
+    List<String> expected = Collections.singletonList("#newbie");
+    assertThat(preferences.getChat().getAutoJoinChannels(), is(expected));
+  }
+
+  @Test
+  public void testLanguageChannels() throws Exception {
+    Map<Locale, LanguageChannel> languagesToChannels = ChatPrefs.LOCALE_LANGUAGES_TO_CHANNELS;
+    Entry<Locale, LanguageChannel> firstEntry = languagesToChannels.entrySet().iterator().next();
+    Locale.setDefault(firstEntry.getKey());
+
+    List<String> expected = Collections.singletonList(firstEntry.getValue().getChannelName());
+    preferences.getChat().getAutoJoinChannels().setAll(expected);
+
+    assertThat(instance.autoChannelListView.getItems(), is(expected));
+  }
+
+  @Test
+  public void testCoturnSelected() throws Exception {
+    ObservableSet<CoturnHostPort> preferredCoturnServers = preferences.getForgedAlliance().getPreferredCoturnServers();
+    preferredCoturnServers.clear();
+    runOnFxThreadAndWait(() -> instance.initialize());
+
+    assertEquals(0, preferredCoturnServers.size());
+
+    runOnFxThreadAndWait(() -> instance.preferredCoturnListView.getSelectionModel().select(0));
+
+    assertEquals(1, preferredCoturnServers.size());
+    assertTrue(preferredCoturnServers.contains(new CoturnHostPort("Test", null)));
+    verify(preferenceService, times(4)).storeInBackground();
+
+    runOnFxThreadAndWait(() -> instance.initialize());
+
+    assertEquals(1, instance.preferredCoturnListView.getSelectionModel().getSelectedItems().size());
+  }
+
+  @Test
+  public void testOnSelectVaultLocation() throws Exception {
+    Optional<Path> path = Optional.of(mock(Path.class));
+    when(platformService.askForPath(any())).thenReturn(path);
+    instance.onSelectVaultLocation();
+    verify(vaultPathHandler).onVaultPathUpdated(path.get());
+  }
+
+  @Test
+  public void testSetDataLocation() throws Exception {
+    MoveDirectoryTask moveDirectoryTask = mock(MoveDirectoryTask.class);
+    Path newDataLocation = Path.of(".");
+    when(platformService.askForPath(any())).thenReturn(Optional.of(newDataLocation));
+    when(applicationContext.getBean(MoveDirectoryTask.class)).thenReturn(moveDirectoryTask);
+
+    instance.onSelectDataLocation();
+
+    verify(moveDirectoryTask).setOldDirectory(preferences.getData().getBaseDataDirectory());
+    verify(moveDirectoryTask).setNewDirectory(newDataLocation);
+    verify(platformService).askForPath(any());
+    verify(taskService).submitTask(moveDirectoryTask);
+  }
+
+  @Test
+  public void testSetGameLocation() throws Exception {
+    instance.onSelectGameLocation();
+
+    verify(eventBus).post(any(GameDirectoryChooseEvent.class));
+  }
+
+  @Test
+  public void testClearCache() throws Exception {
+    DeleteDirectoryTask deleteDirectoryTask = mock(DeleteDirectoryTask.class);
+    when(applicationContext.getBean(DeleteDirectoryTask.class)).thenReturn(deleteDirectoryTask);
+    when(taskService.submitTask(any(DeleteDirectoryTask.class))).thenReturn(deleteDirectoryTask);
+    when(deleteDirectoryTask.getFuture()).thenReturn(CompletableFuture.completedFuture(null));
+    instance.onClearCacheClicked();
+
+    verify(taskService).submitTask(any(DeleteDirectoryTask.class));
+  }
+
+  @Test
+  public void testSetGAFDebuggerOn() throws Exception {
+    DownloadGAFDebuggerTask downloadGAFDebuggerTask = mock(DownloadGAFDebuggerTask.class);
+    when(applicationContext.getBean(DownloadGAFDebuggerTask.class)).thenReturn(downloadGAFDebuggerTask);
+    when(taskService.submitTask(any(DownloadGAFDebuggerTask.class))).thenReturn(downloadGAFDebuggerTask);
+    when(downloadGAFDebuggerTask.getFuture()).thenReturn(CompletableFuture.completedFuture(null));
+    instance.onUpdateDebuggerClicked();
+
+    verify(taskService).submitTask(any(DownloadGAFDebuggerTask.class));
+  }
+
+  @Test
+  public void testSetGAFDebuggerOnException() throws Exception {
+    DownloadGAFDebuggerTask downloadGAFDebuggerTask = mock(DownloadGAFDebuggerTask.class);
+    when(applicationContext.getBean(DownloadGAFDebuggerTask.class)).thenReturn(downloadGAFDebuggerTask);
+    when(taskService.submitTask(any(DownloadGAFDebuggerTask.class))).thenReturn(downloadGAFDebuggerTask);
+    when(downloadGAFDebuggerTask.getFuture()).thenReturn(CompletableFuture.failedFuture(new FakeTestException()));
+    instance.onUpdateDebuggerClicked();
+
+    verify(taskService).submitTask(any(DownloadGAFDebuggerTask.class));
+    verify(notificationService).addImmediateErrorNotification(any(FakeTestException.class), eq("settings.fa.updateDebugger.failed"));
+  }
+}

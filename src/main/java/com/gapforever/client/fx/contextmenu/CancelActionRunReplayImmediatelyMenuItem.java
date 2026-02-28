@@ -1,0 +1,50 @@
+package com.gapforever.client.fx.contextmenu;
+
+import com.gapforever.client.domain.GameBean;
+import com.gapforever.client.i18n.I18n;
+import com.gapforever.client.replay.LiveReplayService;
+import com.gapforever.client.replay.TrackingLiveReplay;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.config.ConfigurableBeanFactory;
+import org.springframework.context.annotation.Scope;
+import org.springframework.stereotype.Component;
+
+import java.util.Optional;
+
+import static com.gapforever.client.replay.TrackingLiveReplayAction.RUN_REPLAY;
+
+@Component
+@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
+@RequiredArgsConstructor
+public class CancelActionRunReplayImmediatelyMenuItem extends AbstractMenuItem<GameBean> {
+
+  private final I18n i18n;
+  private final LiveReplayService liveReplayService;
+
+  @Override
+  protected void onClicked() {
+    liveReplayService.stopTrackingLiveReplay();
+  }
+
+  @Override
+  protected String getStyleIcon() {
+    return "close-icon";
+  }
+
+  @Override
+  protected boolean isItemVisible() {
+    boolean isValid = object != null && object.getStartTime() != null;
+    if (!isValid) {
+      return false;
+    }
+
+    Optional<TrackingLiveReplay> trackingLiveReplayOptional = liveReplayService.getTrackingLiveReplay();
+    return trackingLiveReplayOptional.stream().anyMatch(trackingLiveReplay -> trackingLiveReplay.getGameId().equals(object.getId())
+        && trackingLiveReplay.getAction() == RUN_REPLAY);
+  }
+
+  @Override
+  protected String getItemText() {
+    return i18n.get("vault.liveReplays.contextMenu.runReplayImmediately.cancel");
+  }
+}

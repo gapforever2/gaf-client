@@ -1,0 +1,83 @@
+package com.gapforever.client.fa;
+
+import com.gapforever.client.builders.PlayerBeanBuilder;
+import com.gapforever.client.builders.PreferencesBuilder;
+import com.gapforever.client.logging.LoggingService;
+import com.gapforever.client.player.PlayerService;
+import com.gapforever.client.preferences.Preferences;
+import com.gapforever.client.preferences.PreferencesService;
+import com.gapforever.client.test.ServiceTest;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Path;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+public class ForgedAllianceServiceTest extends ServiceTest {
+  @InjectMocks
+  private ForgedAllianceService instance;
+  @Mock
+  private PlayerService playerService ;
+  @Mock
+  private LoggingService loggingService;
+  @Mock
+  private PreferencesService preferencesService;
+
+  @BeforeEach
+  public void setUp() throws Exception {
+    Preferences preferences = PreferencesBuilder.create().defaultValues()
+        .dataPrefs()
+        .dataDirectory(Path.of("."))
+        .then()
+        .get();
+    when(preferencesService.getPreferences()).thenReturn(preferences);
+    when(playerService.getCurrentPlayer()).thenReturn(PlayerBeanBuilder.create().defaultValues().get());
+  }
+
+  @Test
+  public void testStartGameOffline() throws Exception {
+    IOException throwable = assertThrows(IOException.class, () -> instance.startGameOffline("test"));
+    assertThat(throwable.getCause().getMessage(), containsString("error=2"));
+
+    verify(loggingService).getNewGameLogFile(0);
+  }
+
+  @Test
+  public void testStartGameOnline() throws Exception {
+    GameParameters gameParameters = new GameParameters();
+    gameParameters.setUid(1);
+    gameParameters.setLocalGpgPort(0);
+    gameParameters.setLocalReplayPort(0);
+    IOException throwable = assertThrows(IOException.class, () -> instance.startGameOnline(gameParameters));
+    assertThat(throwable.getCause().getMessage(), containsString("error=2"));
+
+    verify(playerService).getCurrentPlayer();
+    verify(loggingService).getNewGameLogFile(gameParameters.getUid());
+  }
+
+  @Test
+  public void testStartReplay() throws Exception {
+    IOException throwable = assertThrows(IOException.class, () -> instance.startReplay(Path.of("."), 0));
+    assertThat(throwable.getCause().getMessage(), containsString("error=2"));
+
+    verify(loggingService).getNewGameLogFile(0);
+  }
+
+  @Test
+  public void testStartOnlineReplay() throws Exception {
+    IOException throwable = assertThrows(IOException.class, () -> instance.startReplay(URI.create("google.com"), 0));
+    assertThat(throwable.getCause().getMessage(), containsString("error=2"));
+
+    verify(playerService).getCurrentPlayer();
+    verify(loggingService).getNewGameLogFile(0);
+  }
+}

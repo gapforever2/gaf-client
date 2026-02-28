@@ -1,0 +1,75 @@
+package com.gapforever.client.fx.contextmenu;
+
+import com.gapforever.client.builders.GameBeanBuilder;
+import com.gapforever.client.builders.PlayerBeanBuilder;
+import com.gapforever.client.domain.PlayerBean;
+import com.gapforever.client.i18n.I18n;
+import com.gapforever.client.notification.NotificationService;
+import com.gapforever.client.replay.LiveReplayService;
+import com.gapforever.client.test.UITest;
+import com.faforever.commons.lobby.GameStatus;
+import org.junit.jupiter.api.Test;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+
+public class WatchGameMenuItemTest extends UITest {
+
+  @Mock
+  private I18n i18n;
+  @Mock
+  private NotificationService notificationService;
+  @Mock
+  private LiveReplayService liveReplayService;
+
+  @InjectMocks
+  private WatchGameMenuItem instance;
+
+  @Test
+  public void testWatchGame() {
+    PlayerBean player = PlayerBeanBuilder.create().defaultValues()
+        .game(GameBeanBuilder.create().status(GameStatus.PLAYING).get()).get();
+    instance.setObject(player);
+    instance.onClicked();
+
+    verify(liveReplayService).runLiveReplay(player.getGame().getId());
+  }
+
+  @Test
+  public void testRunReplayWithError() {
+    PlayerBean player = PlayerBeanBuilder.create().defaultValues()
+        .game(GameBeanBuilder.create().defaultValues().status(GameStatus.PLAYING).get()).get();
+    Exception e = new RuntimeException();
+    doThrow(e).when(liveReplayService).runLiveReplay(player.getGame().getId());
+
+    instance.setObject(player);
+    instance.onClicked();
+
+    verify(notificationService).addImmediateErrorNotification(e, "replays.live.loadFailure.message");
+  }
+
+  @Test
+  public void testVisibleItemIfPlayerIsPlaying() {
+    instance.setObject(PlayerBeanBuilder.create().defaultValues()
+        .game(GameBeanBuilder.create().defaultValues().status(GameStatus.PLAYING).get()).get());
+
+    assertTrue(instance.isVisible());
+  }
+
+  @Test
+  public void testInvisibleItemIfPlayerIsIdle() {
+    instance.setObject(PlayerBeanBuilder.create().defaultValues().game(null).get());
+
+    assertFalse(instance.isVisible());
+  }
+
+  @Test
+  public void testInvisibleItemIfNoPlayer() {
+    instance.setObject(null);
+    assertFalse(instance.isVisible());
+  }
+}

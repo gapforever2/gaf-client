@@ -1,0 +1,75 @@
+package com.gapforever.client.mod;
+
+import com.gapforever.client.api.GafApiAccessor;
+import com.gapforever.client.builders.PreferencesBuilder;
+import com.gapforever.client.i18n.I18n;
+import com.gapforever.client.preferences.Preferences;
+import com.gapforever.client.preferences.PreferencesService;
+import com.gapforever.client.test.UITest;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import reactor.core.publisher.Mono;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.collection.IsArrayWithSize.emptyArray;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+public class ModUploadTaskTest extends UITest {
+
+  @TempDir
+  public Path tempDirectory;
+  @InjectMocks
+  private ModUploadTask instance;
+  @Mock
+  private PreferencesService preferencesService;
+  @Mock
+  private GafApiAccessor gafApiAccessor;
+  @Mock
+  private I18n i18n;
+
+  @BeforeEach
+  public void setUp() throws Exception {
+    Preferences preferences = PreferencesBuilder.create()
+        .dataPrefs()
+        .dataDirectory(tempDirectory)
+        .then()
+        .get();
+
+    when(preferencesService.getPreferences()).thenReturn(preferences);
+
+    Files.createDirectories(preferences.getData().getCacheDirectory());
+    when(i18n.get(any())).thenReturn("");
+    when(gafApiAccessor.uploadFile(any(), any(), any(), any())).thenReturn(Mono.empty());
+  }
+
+  @Test
+  public void testModPathNull() throws Exception {
+    assertThrows(NullPointerException.class, () -> instance.call());
+  }
+
+  @Test
+  public void testProgressListenerNull() throws Exception {
+    instance.setModPath(Path.of("."));
+    assertThrows(NullPointerException.class, () -> instance.call());
+  }
+
+  @Test
+  public void testCall() throws Exception {
+    instance.setModPath(Files.createDirectories(tempDirectory.resolve("test-mod")));
+
+    instance.call();
+
+    verify(gafApiAccessor).uploadFile(any(), any(), any(), any());
+
+    assertThat(Files.list(preferencesService.getPreferences().getData().getCacheDirectory()).toArray(), emptyArray());
+  }
+}

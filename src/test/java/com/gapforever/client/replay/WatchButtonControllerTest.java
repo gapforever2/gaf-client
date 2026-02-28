@@ -1,0 +1,102 @@
+package com.gapforever.client.replay;
+
+import com.gapforever.client.builders.GameBeanBuilder;
+import com.gapforever.client.domain.GameBean;
+import com.gapforever.client.fx.contextmenu.ContextMenuBuilder;
+import com.gapforever.client.fx.contextmenu.helper.ContextMenuBuilderHelper;
+import com.gapforever.client.i18n.I18n;
+import com.gapforever.client.test.UITest;
+import com.gapforever.client.util.TimeService;
+import com.gapforever.client.vault.replay.WatchButtonController;
+import javafx.animation.Timeline;
+import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.SimpleObjectProperty;
+import javafx.scene.control.ContextMenu;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+public class WatchButtonControllerTest extends UITest {
+
+  @Mock
+  private TimeService timeService;
+  @Mock
+  private LiveReplayService liveReplayService;
+  @Mock
+  private I18n i18n;
+  @Mock
+  private ContextMenuBuilder contextMenuBuilder;
+
+  @InjectMocks
+  private WatchButtonController instance;
+
+  private GameBean game;
+
+  @BeforeEach
+  public void setUp() throws Exception {
+    game = GameBeanBuilder.create().defaultValues().get();
+    ObjectProperty<TrackingLiveReplay> trackingLiveReplayProperty = new SimpleObjectProperty<>(null);
+
+    when(liveReplayService.getTrackingLiveReplayProperty()).thenReturn(trackingLiveReplayProperty);
+    when(liveReplayService.getTrackingLiveReplay()).thenReturn(Optional.ofNullable(trackingLiveReplayProperty.get()));
+    when(i18n.get("game.watch")).thenReturn("watch");
+
+    loadFxml("theme/vault/replay/watch_button.fxml", clazz -> instance);
+  }
+
+  @Test
+  public void testShowContextMenuIfReplayUnavailableYet() {
+    runOnFxThreadAndWait(() -> getRoot().getChildren().add(instance.watchButton));
+    ContextMenu contextMenuMock = ContextMenuBuilderHelper.mockContextMenuBuilderAndGetContextMenuMock(contextMenuBuilder);
+    setGame(game);
+    clickWatchButton();
+    verify(contextMenuMock).show(eq(instance.watchButton.getScene().getWindow()), anyDouble(), anyDouble());
+    verify(liveReplayService, never()).runLiveReplay(any());
+  }
+
+  @Test
+  public void testRunReplayWhenAvailable() {
+    when(liveReplayService.canWatchReplay(game)).thenReturn(true);
+
+    setGame(game);
+    clickWatchButton();
+    verify(liveReplayService).runLiveReplay(game.getId());
+    assertEquals("watch", instance.watchButton.getText());
+  }
+
+  @Test
+  public void testWatchButtonStateWhenReplayIsTracking() {
+    when(liveReplayService.getTrackingLiveReplay()).thenReturn(Optional.of(new TrackingLiveReplay(game.getId(), TrackingLiveReplayAction.NOTIFY_ME)));
+    setGame(game);
+    assertTrue(instance.watchButton.getPseudoClassStates().contains(WatchButtonController.TRACKABLE_PSEUDO_CLASS));
+  }
+
+  private void setGame(GameBean game) {
+    runOnFxThreadAndWait(() -> instance.setGame(game));
+  }
+
+  private void clickWatchButton() {
+    runOnFxThreadAndWait(() -> instance.watchButton.fire());
+  }
+
+  @AfterEach
+  public void stopTimer() {
+    Timeline timeline = instance.getDelayTimeline();
+    if (timeline != null) {
+      timeline.stop();
+    }
+  }
+}

@@ -1,0 +1,79 @@
+package com.gapforever.client.fx.contextmenu;
+
+import com.gapforever.client.builders.GameBeanBuilder;
+import com.gapforever.client.domain.GameBean;
+import com.gapforever.client.i18n.I18n;
+import com.gapforever.client.replay.LiveReplayService;
+import com.gapforever.client.replay.TrackingLiveReplayAction;
+import com.gapforever.client.replay.TrackingLiveReplay;
+import com.gapforever.client.test.UITest;
+import org.junit.jupiter.api.Test;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+public class NotifyMeMenuItemTest extends UITest {
+
+  @Mock
+  private I18n i18n;
+  @Mock
+  private LiveReplayService liveReplayService;
+
+  @InjectMocks
+  private NotifyMeMenuItem instance;
+
+  @Test
+  public void testOnClickedNotifyMe() {
+    GameBean game = GameBeanBuilder.create().defaultValues().get();
+    instance.setObject(game);
+    instance.onClicked();
+    verify(liveReplayService).performActionWhenAvailable(game, TrackingLiveReplayAction.NOTIFY_ME);
+  }
+
+  @Test
+  public void testVisibleItemIfNoTrackingReplay() {
+    GameBean game = GameBeanBuilder.create().defaultValues().get();
+    when(liveReplayService.getTrackingLiveReplay()).thenReturn(Optional.empty());
+
+    instance.setObject(game);
+    assertTrue(instance.isVisible());
+  }
+
+  @Test
+  public void testVisibleItemIfNoOwnTrackingReplay() {
+    GameBean game = GameBeanBuilder.create().defaultValues().id(1).get();
+    when(liveReplayService.getTrackingLiveReplay()).thenReturn(Optional.of(new TrackingLiveReplay(2, TrackingLiveReplayAction.NOTIFY_ME)));
+
+    instance.setObject(game);
+    assertTrue(instance.isVisible());
+  }
+
+  @Test
+  public void testInvisibleItemIfNoGame() {
+    instance.setObject(null);
+    assertFalse(instance.isVisible());
+  }
+
+  @Test
+  public void testInvisibleItemIfNoStartTimeGame() {
+    GameBean game = GameBeanBuilder.create().defaultValues().startTime(null).get();
+    instance.setObject(game);
+    assertFalse(instance.isVisible());
+  }
+
+  @Test
+  public void testInvisibleItemIfTrackingOwnReplay() {
+    GameBean game = GameBeanBuilder.create().defaultValues().id(1).get();
+    when(liveReplayService.getTrackingLiveReplay()).thenReturn(Optional.of(new TrackingLiveReplay(1, TrackingLiveReplayAction.NOTIFY_ME)));
+
+    instance.setObject(game);
+    assertFalse(instance.isVisible());
+  }
+}

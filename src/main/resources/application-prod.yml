@@ -1,0 +1,37 @@
+gaf-client:
+  server:
+    host: lobby.gapforever.com
+    port: 8001
+
+  irc:
+    host: irc.gapforever.com
+    port: 6697
+
+  vault:
+    base-url: https://content.gapforever.com
+    replay-download-url-format: https://replay.gapforever.com/%s
+
+  news:
+    feed-url: https://direct.gapforever.com/news/feed
+
+  replay:
+    remote-host: lobby.gapforever.com
+    remote-port: 15000
+
+  website:
+    base-url: https://www.gapforever.com
+
+  api:
+    base-url: https://api.gapforever.com
+    client-id: 3bc8282c-7730-11e5-8bcf-feff819cdc9f
+    client-secret: 6035bd78-7730-11e5-8bcf-feff819cdc9f
+
+  oauth:
+    base-url: https://hydra.gapforever.com
+    scopes: openid offline public_profile upload_map upload_mod lobby
+    client-id: faf-java-client
+
+  forged-alliance:
+    exe-url: https://content.gapforever.com/faf/updaterNew/updates_faf_files/ForgedAlliance.exe
+
+  use-remote-preferences: true

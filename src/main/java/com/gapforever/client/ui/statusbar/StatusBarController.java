@@ -1,0 +1,144 @@
+package com.gapforever.client.ui.statusbar;
+
+import com.gapforever.client.chat.ChatService;
+import com.gapforever.client.fx.Controller;
+import com.gapforever.client.fx.JavaFxUtil;
+import com.gapforever.client.i18n.I18n;
+import com.gapforever.client.task.TaskService;
+import com.gapforever.client.update.Version;
+import com.gapforever.client.user.UserService;
+import com.google.common.base.Strings;
+import javafx.beans.Observable;
+import javafx.beans.binding.Bindings;
+import javafx.concurrent.Worker;
+import javafx.css.PseudoClass;
+import javafx.scene.Node;
+import javafx.scene.control.Label;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.ProgressBar;
+import javafx.scene.layout.Pane;
+import org.springframework.beans.factory.config.ConfigurableBeanFactory;
+import org.springframework.context.annotation.Scope;
+import org.springframework.stereotype.Component;
+
+import java.util.Collection;
+
+@Component
+@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
+public class StatusBarController implements Controller<Node> {
+  private static final PseudoClass CONNECTIVITY_CONNECTED_PSEUDO_CLASS = PseudoClass.getPseudoClass("connected");
+  private static final PseudoClass CONNECTIVITY_DISCONNECTED_PSEUDO_CLASS = PseudoClass.getPseudoClass("disconnected");
+
+  private final UserService userService;
+  private final I18n i18n;
+  private final ChatService chatService;
+  private final TaskService taskService;
+
+  public Label chatConnectionStatusIcon;
+  public Label fafConnectionStatusIcon;
+  public MenuButton fafConnectionButton;
+  public MenuButton chatConnectionButton;
+  public ProgressBar taskProgressBar;
+  public Pane taskPane;
+  public Label taskProgressLabel;
+  public Label versionLabel;
+
+  public StatusBarController(UserService userService, I18n i18n, ChatService chatService, TaskService taskService) {
+    this.userService = userService;
+    this.i18n = i18n;
+    this.chatService = chatService;
+    this.taskService = taskService;
+  }
+
+  @Override
+  public void initialize() {
+    setCurrentWorkerInStatusBar(null);
+    versionLabel.setText(Version.getCurrentVersion());
+
+    JavaFxUtil.addListener(userService.connectionStateProperty(), (observable, oldValue, newValue) -> JavaFxUtil.runLater(() -> {
+      switch (newValue) {
+        case DISCONNECTED -> {
+          fafConnectionButton.setText(i18n.get("statusBar.fafDisconnected"));
+          fafConnectionStatusIcon.pseudoClassStateChanged(CONNECTIVITY_CONNECTED_PSEUDO_CLASS, false);
+          fafConnectionStatusIcon.pseudoClassStateChanged(CONNECTIVITY_DISCONNECTED_PSEUDO_CLASS, true);
+        }
+        case CONNECTING -> {
+          fafConnectionButton.setText(i18n.get("statusBar.fafConnecting"));
+          fafConnectionStatusIcon.pseudoClassStateChanged(CONNECTIVITY_CONNECTED_PSEUDO_CLASS, false);
+          fafConnectionStatusIcon.pseudoClassStateChanged(CONNECTIVITY_DISCONNECTED_PSEUDO_CLASS, false);
+        }
+        case CONNECTED -> {
+          fafConnectionButton.setText(i18n.get("statusBar.fafConnected"));
+          fafConnectionStatusIcon.pseudoClassStateChanged(CONNECTIVITY_CONNECTED_PSEUDO_CLASS, true);
+          fafConnectionStatusIcon.pseudoClassStateChanged(CONNECTIVITY_DISCONNECTED_PSEUDO_CLASS, false);
+        }
+      }
+    }));
+
+    JavaFxUtil.addListener(chatService.connectionStateProperty(), (observable, oldValue, newValue) -> JavaFxUtil.runLater(() -> {
+      chatConnectionStatusIcon.pseudoClassStateChanged(CONNECTIVITY_CONNECTED_PSEUDO_CLASS, false);
+      chatConnectionStatusIcon.pseudoClassStateChanged(CONNECTIVITY_DISCONNECTED_PSEUDO_CLASS, false);
+      switch (newValue) {
+        case DISCONNECTED -> {
+          chatConnectionButton.setText(i18n.get("statusBar.chatDisconnected"));
+          chatConnectionStatusIcon.pseudoClassStateChanged(CONNECTIVITY_DISCONNECTED_PSEUDO_CLASS, true);
+        }
+        case CONNECTING -> chatConnectionButton.setText(i18n.get("statusBar.chatConnecting"));
+        case CONNECTED -> {
+          chatConnectionButton.setText(i18n.get("statusBar.chatConnected"));
+          chatConnectionStatusIcon.pseudoClassStateChanged(CONNECTIVITY_CONNECTED_PSEUDO_CLASS, true);
+        }
+      }
+    }));
+
+    JavaFxUtil.addListener(taskService.getActiveWorkers(), (Observable observable) -> {
+      Collection<Worker<?>> runningWorkers = taskService.getActiveWorkers();
+      if (runningWorkers.isEmpty()) {
+        setCurrentWorkerInStatusBar(null);
+      } else {
+        setCurrentWorkerInStatusBar(runningWorkers.iterator().next());
+      }
+    });
+  }
+
+  @Override
+  public Node getRoot() {
+    return null;
+  }
+
+  /**
+   * @param worker the task to set, {@code null} to unset
+   */
+  private void setCurrentWorkerInStatusBar(Worker<?> worker) {
+    JavaFxUtil.runLater(() -> {
+      if (worker == null) {
+        taskPane.setVisible(false);
+        taskProgressBar.progressProperty().unbind();
+        taskProgressLabel.textProperty().unbind();
+        return;
+      }
+
+      taskPane.setVisible(true);
+      taskProgressBar.progressProperty().bind(worker.progressProperty());
+      taskProgressLabel.textProperty().bind(Bindings.createStringBinding(
+          () -> {
+            String message = worker.getMessage();
+            String title = worker.getTitle();
+            if (Strings.isNullOrEmpty(message)) {
+              return i18n.get("statusBar.taskWithoutMessage.format", title);
+            }
+            return i18n.get("statusBar.taskWithMessage.format", title, message);
+          },
+          worker.titleProperty(), worker.messageProperty()
+      ));
+    });
+  }
+
+  public void onFafReconnectClicked() {
+    userService.reconnectToLobby();
+  }
+
+  public void onChatReconnectClicked() {
+    chatService.reconnect();
+  }
+}
